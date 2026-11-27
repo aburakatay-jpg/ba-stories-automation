@@ -32,7 +32,6 @@ jobs:
       - name: Klasörleri Hazırla
         run: |
           mkdir -p output
-          mkdir -p assets/music
 
       - name: Senaryo ve Başlık Üretimi (SHORTS SCRIPT'İ)
         env:
@@ -41,6 +40,8 @@ jobs:
           python scripts/generate_script_shorts.py
           
       - name: Kapak Fotoğrafı (Thumbnail) Üretimi
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: |
           python scripts/generate_thumbnail.py output/tema.json output/baslik.txt output/thumbnail.jpg
 
@@ -59,7 +60,7 @@ jobs:
 
       - name: Videoyu Birleştir
         run: |
-          python scripts/assemble_video_shorts.py output/scene output/ses.mp3 output/final_video.mp4 assets/music
+          python scripts/assemble_video_shorts.py output/scene output/ses.mp3 output/final_video.mp4 music shorts_
 
       - name: YouTube'a Yükle
         env:

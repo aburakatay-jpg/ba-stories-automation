@@ -14,7 +14,7 @@ def get_credentials():
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
         token_uri="https://oauth2.googleapis.com/token",
-        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+        scopes=["https://www.googleapis.com/auth/youtube"],
     )
 
 def main():
@@ -59,31 +59,44 @@ def main():
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
 
     response = None
-    while response is None:
-        status, response = request.next_chunk()
-        if status:
-            print(f"Yükleniyor: %{int(status.progress() * 100)}")
+    try:
+        while response is None:
+            status, response = request.next_chunk()
+            if status:
+                print(f"Yükleniyor: %{int(status.progress() * 100)}")
+    except Exception as e:
+        err_msg = str(e)
+        if "invalid_grant" in err_msg:
+            print("❌ YouTube OAuth Refresh Token geçersiz veya süresi dolmuş (invalid_grant). "
+                  "Google Cloud OAuth uygulamasını 'Production' moduna alıp get_youtube_refresh_token.py ile yeni token üretin.")
+        raise
 
     video_id = response["id"]
 
     if thumbnail_path and os.path.exists(thumbnail_path) and os.path.getsize(thumbnail_path) > 1000:
-        youtube.thumbnails().set(
-            videoId=video_id,
-            media_body=MediaFileUpload(thumbnail_path, mimetype="image/jpeg"),
-        ).execute()
-        print("Thumbnail set edildi.")
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(thumbnail_path, mimetype="image/jpeg"),
+            ).execute()
+            print("Thumbnail set edildi.")
+        except Exception as e:
+            print(f"⚠️ Thumbnail ayarlanamadı (video yüklendi, akış devam ediyor): {e}")
 
     if playlist_id:
-        youtube.playlistItems().insert(
-            part="snippet",
-            body={
-                "snippet": {
-                    "playlistId": playlist_id,
-                    "resourceId": {"kind": "youtube#video", "videoId": video_id},
-                }
-            },
-        ).execute()
-        print(f"Playlist'e eklendi: {playlist_id}")
+        try:
+            youtube.playlistItems().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "playlistId": playlist_id,
+                        "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                    }
+                },
+            ).execute()
+            print(f"Playlist'e eklendi: {playlist_id}")
+        except Exception as e:
+            print(f"⚠️ Playlist'e eklenemedi (video yüklendi, akış devam ediyor): {e}")
 
     print(f"OK: https://youtube.com/watch?v={video_id}")
 

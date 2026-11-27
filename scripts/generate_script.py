@@ -6,36 +6,66 @@ import time
 import requests
 
 os.makedirs("output", exist_ok=True)
-API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
+MODELS = [
+    "gemini-3.6-flash",
+    "gemini-2.5-flash",
+]
+
 
 def call_gemini(prompt, temperature=0.8, max_tokens=4096, max_retries=5):
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("GEMINI_API_KEY bulunamadı!")
-        
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": temperature,
             "maxOutputTokens": max_tokens
-        }
+        },
+        "safetySettings": [
+            {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+            {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+            {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+            {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
+        ]
     }
 
-    for attempt in range(max_retries):
-        resp = requests.post(f"{API_URL}?key={api_key}", json=payload, timeout=180)
-        if resp.status_code in [429, 503]:
-            time.sleep(30)
-            continue
-        if not resp.ok:
-            raise RuntimeError(f"Gemini API hatası: {resp.status_code} - {resp.text}")
-        
-        data = resp.json()
-        try:
-            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except Exception:
-            raise RuntimeError("API geçerli bir metin döndürmedi.")
-            
-    raise RuntimeError("Gemini API'ye ulaşılamadı.")
+    last_error = "Gemini API'ye ulaşılamadı."
+    for model in MODELS:
+        api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(max_retries):
+            try:
+                resp = requests.post(f"{api_url}?key={api_key}", json=payload, timeout=180)
+            except requests.RequestException as e:
+                last_error = f"Ağ/zaman aşımı hatası ({model}): {e}"
+                print(f"⚠️ {last_error} (Deneme {attempt+1}/{max_retries})")
+                time.sleep(15)
+                continue
+
+            if resp.status_code in [429, 503]:
+                last_error = f"API meşgul ({model}): {resp.status_code}"
+                print(f"⏳ {last_error}, 30s bekleniyor... (Deneme {attempt+1}/{max_retries})")
+                time.sleep(30)
+                continue
+            if resp.status_code == 404:
+                last_error = f"Model bulunamadı ({model}): {resp.text}"
+                print(f"⚠️ {last_error}. Yedek modele geçiliyor...")
+                break
+            if not resp.ok:
+                last_error = f"Gemini API hatası ({model}): {resp.status_code} - {resp.text}"
+                print(f"⚠️ {last_error}")
+                time.sleep(10)
+                continue
+
+            try:
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            except Exception as e:
+                last_error = f"API geçerli metin döndürmedi ({model}): {e}"
+                print(f"⚠️ {last_error}")
+
+    raise RuntimeError(last_error)
 
 def generate_dynamic_context():
     mekanlar = [
@@ -66,12 +96,12 @@ def parse_long_response(raw_text):
     aciklama = ""
 
     if "===BASLIK===" in raw_text and "===SENARYO===" in raw_text:
-        parts = raw_text.split("===BASLIK===")[1]
-        baslik_part, rest = parts.split("===SENARYO===")
+        parts = raw_text.split("===BASLIK===", 1)[1]
+        baslik_part, rest = parts.split("===SENARYO===", 1)
         baslik = baslik_part.strip()
 
         if "===ACIKLAMA===" in rest:
-            senaryo_part, aciklama_part = rest.split("===ACIKLAMA===")
+            senaryo_part, aciklama_part = rest.split("===ACIKLAMA===", 1)
             senaryo = senaryo_part.strip()
             aciklama = aciklama_part.strip()
         else:

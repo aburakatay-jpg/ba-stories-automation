@@ -9,6 +9,8 @@ on:
 jobs:
   generate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -29,18 +31,24 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python scripts/generate_script.py
 
-      - name: Seslendirme üret (Edge TTS)
+      - name: Seslendirme üret (Azure / Edge TTS)
+        env:
+          AZURE_TTS_KEY: ${{ secrets.AZURE_TTS_KEY }}
+          AZURE_TTS_REGION: ${{ secrets.AZURE_TTS_REGION }}
         run: python scripts/generate_tts.py output/senaryo.txt output/ses.mp3
 
       - name: Sahne Görsellerini Üret (16:9 Yapay Zeka)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: python scripts/generate_scenes.py output/tema.json output/senaryo.txt output/scenes
 
       - name: Video kurgula (FFmpeg, 16:9 Ken Burns & XFade)
         run: python scripts/assemble_video.py output/scenes output/ses.mp3 output/video.mp4 music vid_
 
       - name: Thumbnail üret
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: python scripts/generate_thumbnail.py output/tema.json output/baslik.txt output/thumbnail.jpg
 
       - name: Videoyu artifact olarak sakla

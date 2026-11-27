@@ -6,13 +6,17 @@ import time
 import requests
 
 os.makedirs("output", exist_ok=True)
-API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
+MODELS = [
+    "gemini-3.6-flash",
+    "gemini-2.5-flash",
+]
+
 
 def call_gemini(prompt, max_retries=3):
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("GEMINI_API_KEY bulunamadı!")
-        
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -27,28 +31,45 @@ def call_gemini(prompt, max_retries=3):
         ]
     }
 
-    for attempt in range(max_retries):
-        resp = requests.post(f"{API_URL}?key={api_key}", json=payload, timeout=90)
-        if resp.status_code in [429, 503]:
-            bekleme = (attempt + 1) * 15
-            print(f"⏳ API meşgul. {bekleme} saniye bekleniyor... (Deneme {attempt+1}/{max_retries})")
-            time.sleep(bekleme)
-            continue
-        if not resp.ok:
-            print(f"⚠️ Gemini API hatası: {resp.status_code} - {resp.text}")
-            time.sleep(5)
-            continue
-        
-        data = resp.json()
-        candidates = data.get("candidates", [])
-        if candidates:
-            first = candidates[0]
-            content = first.get("content", {})
-            parts = content.get("parts", [])
-            if parts and "text" in parts[0]:
-                return parts[0]["text"].strip()
-            finish_reason = first.get("finish_reason")
-            print(f"⚠️ Yanıt boş geldi (Sebep: {finish_reason}).")
+    for model in MODELS:
+        api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        for attempt in range(max_retries):
+            try:
+                resp = requests.post(f"{api_url}?key={api_key}", json=payload, timeout=90)
+            except requests.RequestException as e:
+                bekleme = (attempt + 1) * 10
+                print(f"⚠️ Ağ/zaman aşımı hatası ({model}, deneme {attempt+1}/{max_retries}): {e}. {bekleme}s bekleniyor...")
+                time.sleep(bekleme)
+                continue
+
+            if resp.status_code in [429, 503]:
+                bekleme = (attempt + 1) * 15
+                print(f"⏳ API meşgul ({model}). {bekleme} saniye bekleniyor... (Deneme {attempt+1}/{max_retries})")
+                time.sleep(bekleme)
+                continue
+            if resp.status_code == 404:
+                print(f"⚠️ Model bulunamadı ({model}): {resp.text}. Yedek modele geçiliyor...")
+                break
+            if not resp.ok:
+                print(f"⚠️ Gemini API hatası ({model}): {resp.status_code} - {resp.text}")
+                time.sleep(5)
+                continue
+
+            try:
+                data = resp.json()
+            except ValueError as e:
+                print(f"⚠️ JSON ayrıştırma hatası ({model}): {e}")
+                continue
+
+            candidates = data.get("candidates", [])
+            if candidates:
+                first = candidates[0]
+                content = first.get("content", {})
+                parts = content.get("parts", [])
+                if parts and "text" in parts[0]:
+                    return parts[0]["text"].strip()
+                finish_reason = first.get("finishReason") or first.get("finish_reason")
+                print(f"⚠️ Yanıt boş geldi ({model}, Sebep: {finish_reason}).")
 
     print("⚠️ API yanıt vermedi, acil durum korku senaryosu devreye giriyor.")
     return (
@@ -94,12 +115,14 @@ def parse_response(raw_text):
     aciklama = "Karanlık bir hikaye... #shorts #korku #hikaye"
 
     if "===BASLIK===" in raw_text and "===SENARYO===" in raw_text:
-        parts = raw_text.split("===BASLIK===")[1]
-        baslik_part, rest = parts.split("===SENARYO===")
-        baslik = baslik_part.strip().replace('"', '').replace('*', '')
+        parts = raw_text.split("===BASLIK===", 1)[1]
+        baslik_part, rest = parts.split("===SENARYO===", 1)
+        baslik_lines = [l.strip() for l in baslik_part.replace('"', '').replace('*', '').splitlines() if l.strip()]
+        if baslik_lines:
+            baslik = baslik_lines[0][:100]
 
         if "===ACIKLAMA===" in rest:
-            senaryo_part, aciklama_part = rest.split("===ACIKLAMA===")
+            senaryo_part, aciklama_part = rest.split("===ACIKLAMA===", 1)
             senaryo = senaryo_part.strip()
             aciklama = aciklama_part.strip()
         else:
