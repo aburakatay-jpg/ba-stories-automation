@@ -8,13 +8,14 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 def get_credentials():
+    # scopes belirtilmezse Google, refresh_token'ın sahip olduğu orijinal yetkilerle
+    # (youtube.upload veya youtube) token yeniler ve 'invalid_scope' hatasını önler.
     return Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN"],
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
         token_uri="https://oauth2.googleapis.com/token",
-        scopes=["https://www.googleapis.com/auth/youtube"],
     )
 
 def main():
